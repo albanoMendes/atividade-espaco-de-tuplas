@@ -2,7 +2,8 @@ import net.jini.core.lookup.ServiceRegistrar;
 import net.jini.core.lookup.ServiceTemplate;
 import net.jini.core.discovery.LookupLocator;
 import net.jini.space.JavaSpace;
-
+import java.util.HashSet;
+import java.util.Set;
 /**
  * Observa o espaço de tuplas a cada 3 segundos e exibe quantas tarefas pendentes existem.
  *
@@ -34,34 +35,25 @@ public class Monitor {
 
     private static int contarTarefas(JavaSpace space) throws Exception {
         TaskEntry template = new TaskEntry(null, null, null);
-        int count = 0;
+        Set<Integer> idsVistos = new HashSet<>();
 
-        // TODO: use read() ou take() aqui — qual você deve usar e por quê?
-        //
-        // Dica: o espaço de tuplas não tem operação count().
-        // Você precisa ler as entradas uma a uma para contá-las.
-        // Pense: se você usar take(), o que acontece com as tarefas?
-        //
-        // Substitua o null abaixo pela chamada correta:
-        //
-        //   TaskEntry encontrada = (TaskEntry) space.???(template, null, 0);
-        //
-        // Use timeout = 0 (JavaSpace.NO_WAIT) para não bloquear quando não houver mais entradas.
-        //
-        // Atenção: read() com timeout=0 pode retornar a mesma entrada mais de uma vez —
-        // o Outrigger não garante ordem nem variedade entre chamadas sucessivas.
-        // Para contar corretamente, você precisaria de um campo id único por tarefa
-        // e rastrear quais ids já foram vistos. Esse problema não tem solução limpa
-        // com a API pura do espaço de tuplas — é justamente a limitação que o Nível 2B explora.
-
-        TaskEntry encontrada = null; // ← substitua esta linha
-
-        if (encontrada != null) {
-            count = 1; // ← implemente a contagem real acima e remova esta linha
+        // Como o Outrigger pode retornar a mesma entrada repetidas vezes no read()
+        // e não oferece iteração nativa, fazemos algumas tentativas de leitura sem bloqueio (timeout = 0)
+        // registrando os IDs únicos encontrados.
+        for (int tentativa = 0; tentativa < 20; tentativa++) {
+            TaskEntry encontrada = (TaskEntry) space.read(template, null, 0);
+            if (encontrada == null) {
+                // O espaço está vazio no momento
+                break;
+            }
+            if (encontrada.id != null) {
+                idsVistos.add(encontrada.id);
+            }
         }
 
-        return count;
+        return idsVistos.size();
     }
+
 
     private static JavaSpace descobrirEspaco() throws Exception {
         LookupLocator locator = new LookupLocator("jini://" + REGGIE_HOST);
